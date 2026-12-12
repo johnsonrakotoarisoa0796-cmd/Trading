@@ -155,7 +155,7 @@ def heartbeat(payload: Heartbeat) -> dict[str, str]:
         conn.commit()
     finally:
         conn.close()
-    return {"status": "accepted", "mode": "DEMO_ONLY", "execution_enabled": "false"}
+    return {"status": "accepted", "mode": "DEMO_ONLY", "execution_enabled": False}
 
 
 @app.post("/v1/market/candles", dependencies=[Depends(require_bridge)])
