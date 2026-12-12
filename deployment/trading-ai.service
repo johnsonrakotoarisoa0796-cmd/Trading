@@ -1,0 +1,23 @@
+[Unit]
+Description=Trading AI Core API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tradingbot
+Group=tradingbot
+WorkingDirectory=/opt/trading-ai/backend
+EnvironmentFile=/etc/trading-ai/trading-ai.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/trading-ai/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/trading-ai
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1220" />
+    <title>Trading AI — Dashboard</title>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">TRADING AI / MONITORING</p>
+          <h1>Forex &amp; Gold</h1>
+        </div>
+        <span class="pill">DEMO ONLY · ORDERS DISABLED</span>
+      </header>
+      <section id="login-panel" class="panel login-panel">
+        <h2>Connexion sécurisée</h2>
+        <form id="login-form">
+          <label for="password">Mot de passe du tableau de bord</label>
+          <input id="password" type="password" autocomplete="current-password" required />
+          <button type="submit">Se connecter</button>
+          <p id="login-error" class="error" role="alert"></p>
+        </form>
+      </section>
+      <section id="dashboard" hidden>
+        <div class="actions">
+          <span id="api-state" class="muted">En attente</span>
+          <button id="refresh" class="secondary">Actualiser</button>
+          <button id="logout" class="secondary">Déconnexion</button>
+        </div>
+        <div class="cards">
+          <article class="panel"><span class="muted">Mode</span><p id="mode">—</p></article>
+          <article class="panel"><span class="muted">Exécution des ordres</span><p id="execution">Désactivée</p></article>
+          <article class="panel"><span class="muted">Symboles surveillés</span><p id="symbols">—</p></article>
+        </div>
+        <article class="panel">
+          <h2>Derniers heartbeats MT5</h2>
+          <pre id="heartbeat">Aucun heartbeat reçu.</pre>
+        </article>
+        <article class="panel">
+          <h2>Signaux récents</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Date UTC</th><th>Symbole</th><th>Signal</th><th>Score</th><th>Indice</th></tr></thead>
+              <tbody id="signals"><tr><td colspan="5">Aucun signal reçu.</td></tr></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+      <footer>Trading AI v0.1 · Signaux de recherche uniquement · Aucun ordre exécuté</footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
