@@ -19,6 +19,9 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - run: python -m pytest -q
         working-directory: backend
+      - name: Verify production API docs are disabled
+        run: APP_ENV=production python -c "from app.main import app; paths={route.path for route in app.routes}; assert '/docs' not in paths and '/redoc' not in paths and '/openapi.json' not in paths; print('production docs disabled')"
+        working-directory: backend
   dashboard:
     runs-on: ubuntu-latest
     steps:
