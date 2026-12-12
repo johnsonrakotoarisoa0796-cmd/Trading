@@ -141,7 +141,7 @@ def login(payload: LoginRequest) -> dict[str, str | int]:
 
 
 @app.post("/v1/bridge/heartbeat", dependencies=[Depends(require_bridge)])
-def heartbeat(payload: Heartbeat) -> dict[str, str]:
+def heartbeat(payload: Heartbeat) -> dict[str, str | bool]:
     if payload.account_mode.lower() != "demo":
         raise HTTPException(status_code=403, detail="only_demo_accounts_are_allowed")
     if payload.symbol not in settings.allowed_symbols:
