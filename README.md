@@ -50,7 +50,7 @@ Renseigne dans backend/.env :
 
 N'utilise jamais les valeurs d'exemple. Lance ensuite :
 
-    pytest -q
+    python -m pytest -q
     uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Vérifie http://127.0.0.1:8000/health. La documentation interactive est disponible en développement seulement à /docs.
