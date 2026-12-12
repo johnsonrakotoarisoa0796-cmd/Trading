@@ -2,18 +2,17 @@
 
 Version 0.1.0 — **observation et recherche uniquement**.
 
-Ce dépôt initialise ton projet Trading AI selon la configuration retenue :
-- Marchés : Forex et Or.
-- Symboles de départ : EURUSD et XAUUSD (les suffixes du broker doivent être configurés exactement).
-- Style : hybride, plusieurs signaux explicables.
+Configuration retenue :
+- Marchés : Forex et Or ; symboles de départ EURUSD et XAUUSD.
+- Style : hybride, avec plusieurs signaux explicables.
 - Compte autorisé : MetaQuotes-Demo uniquement.
-- Hébergement visé : Oracle Cloud Always Free.
+- Hébergement API : Oracle Cloud, VM AMD E2.1.Micro actuellement créée.
 - Interface : tableau de bord web.
 - Google Colab : recherche, backtesting et validation hors production.
 
 ## État de sécurité
 
-**Aucun ordre n'est passé par cette version.** Il n'existe aucun endpoint d'exécution d'ordre et l'EA MQL5 n'appelle aucune fonction OrderSend. Le moteur Python ne fait que collecter les données, calculer des signaux informatifs et les présenter au tableau de bord.
+**Aucun ordre n'est passé par cette version.** Il n'existe aucun endpoint d'exécution d'ordre et l'EA MQL5 n'appelle aucune fonction OrderSend. Le moteur Python collecte les données, calcule des signaux informatifs et les présente au tableau de bord.
 
 L'EA refuse de démarrer si le compte MT5 n'est pas un compte DEMO. L'API rejette aussi tout heartbeat dont le mode n'est pas DEMO. Les secrets sont fournis par variables d'environnement et ne doivent jamais être committés.
 
@@ -21,13 +20,15 @@ Les signaux BUY/SELL/HOLD sont des scores de recherche, pas des probabilités ca
 
 ## Architecture
 
-1. Oracle Ampere A1 ARM : API FastAPI, analyse Python et base SQLite.
-2. Oracle AMD E2.1.Micro x86_64 : essai séparé de MT5 sous Wine et de l'EA MQL5.
-3. EA MT5 : envoie l'état du compte et les bougies M15 clôturées par HTTPS.
-4. FastAPI : vérifie la clé bridge, le symbole, le mode DEMO et la cohérence OHLC.
-5. Vercel : tableau de bord Vite, aucune clé MT5 ou bridge dans le navigateur.
-6. Colab : notebook de recherche, jamais le moteur de production 24/7.
-7. GitHub Actions : tests backend et compilation du tableau de bord.
+1. **Oracle Cloud — API :** la VM actuellement créée est une `VM.Standard.E2.1.Micro` sous Oracle Linux 9, avec 1 Go de RAM. Elle est réservée à FastAPI, SQLite et aux tâches légères. Un seul worker Uvicorn est prévu. N'y lance pas d'entraînement ML ni MT5/Wine.
+2. **MetaTrader 5 :** le terminal MT5 et l'EA MQL5 ne sont pas encore déployés. Ils devront tourner dans un environnement séparé compatible avec MT5 et rester connectés à un compte DEMO.
+3. **EA MQL5 :** envoie l'état du compte et les bougies M15 clôturées par HTTPS.
+4. **FastAPI :** vérifie la clé bridge, le symbole, le mode DEMO et la cohérence OHLC.
+5. **Vercel :** tableau de bord Vite, aucune clé MT5 ou bridge dans le navigateur.
+6. **Colab :** notebook de recherche, jamais le moteur de production 24/7.
+7. **GitHub Actions :** tests backend et compilation du tableau de bord.
+
+L'instance Ampere A1 avait été envisagée, mais sa création n'a pas abouti faute de capacité disponible dans la région. Ne considère donc pas l'architecture A1 comme déployée.
 
 ## Démarrage local — Windows PowerShell
 
@@ -79,25 +80,26 @@ Certains brokers ajoutent des suffixes comme EURUSD.a ou XAUUSDm. Vérifie les n
 
 Le Strategy Tester MT5 ne permet pas d'utiliser WebRequest. Teste les stratégies en backtesting séparé ; teste la liaison réseau en démo forward-test.
 
-## Déploiement Oracle — cible gratuite, à valider
+## Déploiement Oracle — étape API
 
-Architecture envisagée :
-- VM A1 Ampere ARM pour Python/FastAPI et SQLite.
-- VM AMD E2.1.Micro x86_64 pour MT5/Wine seulement, si les ressources sont suffisantes.
+La VM actuellement disponible est une `VM.Standard.E2.1.Micro` sous Oracle Linux 9 (1 Go de RAM). Elle convient uniquement à un premier essai du backend léger ; ses ressources sont limitées et sa capacité Always Free dépend des quotas et conditions OCI.
 
-L'instance AMD Always Free peut ne fournir qu'1 Go de RAM. MT5 + Wine peut être trop lourd ou instable. L'instance ARM A1 peut héberger Python mais ne doit pas être supposée compatible avec le terminal Windows MT5. Aucun fonctionnement 24/7 n'est garanti avant un essai prolongé.
+Ordre de déploiement :
+1. Vérifier les droits d'administration nécessaires à l'installation.
+2. Créer un utilisateur Linux non privilégié.
+3. Déployer backend/ dans /opt/trading-ai/backend.
+4. Installer les dépendances dans un environnement virtuel.
+5. Placer les secrets dans /etc/trading-ai/trading-ai.env, permissions 600.
+6. Placer SQLite dans /var/lib/trading-ai.
+7. Configurer et vérifier le service systemd fourni.
+8. Mettre Nginx et TLS devant Uvicorn ; Uvicorn reste lié à 127.0.0.1.
+9. N'ouvrir au public que HTTPS. Restreindre SSH à l'adresse d'administration.
 
-Sur la VM API :
-1. Crée un utilisateur Linux non privilégié.
-2. Déploie backend/ dans /opt/trading-ai/backend.
-3. Installe les dépendances dans un environnement virtuel.
-4. Place les secrets dans /etc/trading-ai/trading-ai.env, permissions 600.
-5. Place SQLite dans /var/lib/trading-ai.
-6. Configure le service systemd fourni.
-7. Mets Nginx et TLS devant Uvicorn ; Uvicorn reste lié à 127.0.0.1.
-8. N'ouvre au public que HTTPS. Restreins SSH à ton IP d'administration.
+Le plugin OCI Run Command exécute normalement les scripts sous l'utilisateur `ocarun`. Il ne faut pas supposer que cet utilisateur possède sudo ; ses permissions doivent être configurées de façon contrôlée avant toute installation système.
 
-Les scripts deployment/trading-ai.service et deployment/nginx-trading-ai.conf sont des modèles à adapter. Ne démarre pas le service avant d'avoir créé le fichier d'environnement et installé le certificat TLS.
+Les scripts deployment/trading-ai.service et deployment/nginx-trading-ai.conf sont des modèles à adapter. Ne démarre pas le service avant d'avoir créé le fichier d'environnement et installé un certificat TLS valide.
+
+**État au 12 décembre 2026 :** le dépôt GitHub et la VM existent, mais l'API n'est pas encore installée sur la VM ; aucun endpoint public HTTPS ni liaison MT5 n'est encore validé.
 
 ## Colab et validation scientifique
 
@@ -119,6 +121,6 @@ Avant toute évolution :
 - Pas de secret dans GitHub, le code frontend ou les journaux.
 - HTTPS obligatoire entre MT5 et l'API.
 - Refus des symboles non autorisés et des bougies OHLC invalides.
-- Arrêt de la phase si MT5/Wine ne tient pas de façon stable sur la VM gratuite.
+- Arrêt de la phase si MT5/Wine ne tient pas de façon stable dans un environnement compatible.
 
 Voir backend/.env.example pour les paramètres.
