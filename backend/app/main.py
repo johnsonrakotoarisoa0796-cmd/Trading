@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Optional, Union
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -59,7 +59,9 @@ def database() -> sqlite3.Connection:
     return conn
 
 
-def require_bridge(x_bridge_key: Annotated[str | None, Header(alias="X-Bridge-Key")] = None) -> None:
+def require_bridge(
+    x_bridge_key: Annotated[Optional[str], Header(alias="X-Bridge-Key")] = None,
+) -> None:
     expected = settings.bridge_api_key
     if not expected or not x_bridge_key or not secrets.compare_digest(x_bridge_key, expected):
         raise HTTPException(status_code=401, detail="invalid_bridge_credentials")
@@ -90,7 +92,9 @@ def verify_token(token: str) -> bool:
         return False
 
 
-def require_dashboard(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)] = None) -> None:
+def require_dashboard(
+    credentials: Annotated[Optional[HTTPAuthorizationCredentials], Depends(bearer)] = None,
+) -> None:
     if credentials is None or credentials.scheme.lower() != "bearer" or not verify_token(credentials.credentials):
         raise HTTPException(status_code=401, detail="dashboard_login_required")
 
@@ -132,7 +136,7 @@ def health() -> dict[str, object]:
 
 
 @app.post("/v1/auth/login")
-def login(payload: LoginRequest) -> dict[str, str | int]:
+def login(payload: LoginRequest) -> dict[str, Union[str, int]]:
     if len(settings.jwt_secret) < 32 or not settings.dashboard_password:
         raise HTTPException(status_code=503, detail="dashboard_auth_not_configured")
     if not secrets.compare_digest(payload.password, settings.dashboard_password):
@@ -141,7 +145,7 @@ def login(payload: LoginRequest) -> dict[str, str | int]:
 
 
 @app.post("/v1/bridge/heartbeat", dependencies=[Depends(require_bridge)])
-def heartbeat(payload: Heartbeat) -> dict[str, str | bool]:
+def heartbeat(payload: Heartbeat) -> dict[str, Union[str, bool]]:
     if payload.account_mode.lower() != "demo":
         raise HTTPException(status_code=403, detail="only_demo_accounts_are_allowed")
     if payload.symbol not in settings.allowed_symbols:
