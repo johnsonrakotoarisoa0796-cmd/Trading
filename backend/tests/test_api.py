@@ -6,6 +6,9 @@ from fastapi.testclient import TestClient
 import app.main as main
 
 
+SETUP_TOKEN = "test-only-setup-token-value-000000000000"
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "settings", replace(
@@ -13,6 +16,7 @@ def client(tmp_path, monkeypatch):
         database_path=str(tmp_path / "trading.sqlite3"),
         bridge_api_key="test-bridge-key",
         dashboard_password="legacy-password-is-not-used",
+        dashboard_setup_token=SETUP_TOKEN,
         jwt_secret="x" * 48,
         allowed_symbols=("EURUSD", "XAUUSD"),
     ))
@@ -40,6 +44,7 @@ def create_account(client):
         "display_name": "Trading Owner",
         "email": "owner@example.com",
         "password": "StrongPassword!2026",
+        "setup_token": SETUP_TOKEN,
     })
 
 
@@ -64,12 +69,24 @@ def test_first_account_can_register_and_get_token(client):
     assert client.get("/v1/auth/setup-status").json() == {"setup_required": False}
 
 
+def test_registration_requires_one_time_setup_token(client):
+    response = client.post("/v1/auth/register", json={
+        "display_name": "Trading Owner",
+        "email": "owner@example.com",
+        "password": "StrongPassword!2026",
+        "setup_token": "wrong-setup-token-value-000000000000",
+    })
+    assert response.status_code == 403
+    assert response.json()["detail"] == "invalid_setup_token"
+
+
 def test_public_registration_locks_after_first_account(client):
     assert create_account(client).status_code == 201
     second = client.post("/v1/auth/register", json={
         "display_name": "Another User",
         "email": "other@example.com",
         "password": "AnotherPassword!2026",
+        "setup_token": SETUP_TOKEN,
     })
     assert second.status_code == 409
     assert second.json()["detail"] == "account_already_initialized"
@@ -80,6 +97,7 @@ def test_registration_rejects_weak_password(client):
         "display_name": "Trading Owner",
         "email": "owner@example.com",
         "password": "short",
+        "setup_token": SETUP_TOKEN,
     })
     assert response.status_code == 422
 
@@ -89,6 +107,7 @@ def test_registration_rejects_invalid_email(client):
         "display_name": "Trading Owner",
         "email": "not-an-email",
         "password": "StrongPassword!2026",
+        "setup_token": SETUP_TOKEN,
     })
     assert response.status_code == 422
 
