@@ -100,7 +100,8 @@ $("setup-form").addEventListener("submit", async (event) => {
       body: JSON.stringify({
         display_name: $("setup-name").value.trim(),
         email: $("setup-email").value.trim(),
-        password
+        password,
+        setup_token: $("setup-token").value.trim()
       })
     });
     $("setup-form").reset();
@@ -108,7 +109,11 @@ $("setup-form").addEventListener("submit", async (event) => {
   } catch (error) {
     $("auth-error").textContent = error.message === "account_already_initialized"
       ? "Le compte initial existe déjà. Connectez-vous."
-      : error.message;
+      : error.message === "invalid_setup_token"
+        ? "Le code d'activation est incorrect."
+        : error.message === "account_setup_not_configured"
+          ? "La configuration de première inscription n'est pas terminée. Contactez l'administrateur."
+          : error.message;
     if (error.message === "account_already_initialized") showLogin();
   }
 });
