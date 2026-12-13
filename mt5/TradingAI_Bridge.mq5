@@ -1,7 +1,7 @@
 // Trading AI Bridge v0.1.0 — DEMO-only data collection.
 // No OrderSend, PositionOpen, order modification or closing functions exist.
 #property strict
-#property version "001.000"
+#property version "1.001"
 #property description "DEMO-only HTTPS data bridge; orders are not implemented"
 
 input string InpApiBaseUrl = "https://YOUR-API-HOST";
