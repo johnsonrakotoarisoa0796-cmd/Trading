@@ -26,9 +26,12 @@
             <input id="setup-name" type="text" autocomplete="name" maxlength="80" required />
             <label for="setup-email">Adresse e-mail</label>
             <input id="setup-email" type="email" autocomplete="email" maxlength="254" required />
+            <label for="setup-token">Code d'activation unique</label>
+            <input id="setup-token" type="password" autocomplete="off" minlength="32" maxlength="256" required />
+            <p class="hint">Ce code est généré sur le serveur Oracle. Il ne sert qu'à créer le premier compte.</p>
             <label for="setup-password">Créer un mot de passe</label>
             <input id="setup-password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required />
-            <p class="hint">Utilisez au moins 12 caractères. Évitez un mot de passe déjà utilisé ailleurs.</p>
+            <p class="hint">Utilisez au moins 12 caractères et un mot de passe jamais utilisé ailleurs.</p>
             <label for="setup-password-confirm">Confirmer le mot de passe</label>
             <input id="setup-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="256" required />
             <button type="submit">Créer mon compte</button>
