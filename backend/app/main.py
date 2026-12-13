@@ -168,6 +168,7 @@ class RegisterRequest(StrictModel):
     display_name: str = Field(min_length=1, max_length=80)
     email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=12, max_length=256)
+    setup_token: str = Field(min_length=32, max_length=256)
 
 
 class LoginRequest(StrictModel):
@@ -223,6 +224,11 @@ def register(payload: RegisterRequest) -> dict[str, Union[str, int]]:
         raise HTTPException(status_code=422, detail="invalid_email")
     if len(settings.jwt_secret) < 32:
         raise HTTPException(status_code=503, detail="dashboard_auth_not_configured")
+    expected_setup_token = settings.dashboard_setup_token
+    if not expected_setup_token:
+        raise HTTPException(status_code=503, detail="account_setup_not_configured")
+    if not secrets.compare_digest(payload.setup_token.strip(), expected_setup_token):
+        raise HTTPException(status_code=403, detail="invalid_setup_token")
 
     salt, password_digest = hash_password(payload.password)
     conn = database()
