@@ -2,7 +2,6 @@
 // No OrderSend, PositionOpen, order modification or closing functions exist.
 #property strict
 #property version "1.001"
-#property description "DEMO-only HTTPS data bridge; orders are not implemented"
 
 input string InpApiBaseUrl = "https://YOUR-API-HOST";
 input string InpBridgeKey = "REPLACE_WITH_LONG_RANDOM_SECRET";
