@@ -20,6 +20,7 @@ class Settings:
     allowed_symbols: tuple[str, ...] = csv_env("ALLOWED_SYMBOLS", "EURUSD,XAUUSD")
     bridge_api_key: str = os.getenv("BRIDGE_API_KEY", "")
     dashboard_password: str = os.getenv("DASHBOARD_PASSWORD", "")
+    dashboard_setup_token: str = os.getenv("DASHBOARD_SETUP_TOKEN", "")
     jwt_secret: str = os.getenv("JWT_SECRET", "")
     jwt_ttl_minutes: int = int(os.getenv("JWT_TTL_MINUTES", "240"))
     cors_origins: tuple[str, ...] = csv_env("CORS_ORIGINS", "http://localhost:5173")

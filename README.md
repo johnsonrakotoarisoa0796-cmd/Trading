@@ -18,9 +18,15 @@ L'EA refuse de démarrer si le compte MT5 n'est pas un compte DEMO. L'API rejett
 
 Les signaux BUY/SELL/HOLD sont des scores de recherche, pas des probabilités calibrées ni des recommandations financières.
 
+## Authentification du tableau de bord
+
+Le premier compte administrateur est créé depuis l'écran initial du tableau de bord avec un nom, une adresse e-mail, un mot de passe et un code d'activation à usage unique. Le code est fourni uniquement par l'administrateur du serveur ; il n'est jamais intégré au frontend. Le premier compte est ensuite enregistré dans SQLite avec un hash PBKDF2-HMAC-SHA256 salé. L'inscription publique est verrouillée dès qu'un compte existe. Les connexions utilisent l'adresse e-mail et le mot de passe ; les échecs sont limités par adresse IP.
+
+Générez le code d'activation sur le serveur et stockez-le dans \`DASHBOARD_SETUP_TOKEN\` dans le fichier d'environnement. Ne placez jamais ce code dans GitHub ou dans une variable Vite.
+
 ## Architecture
 
-1. **Oracle Cloud — API :** la VM actuellement créée est une `VM.Standard.E2.1.Micro` sous Oracle Linux 9, avec 1 Go de RAM. Elle est réservée à FastAPI, SQLite et aux tâches légères. Un seul worker Uvicorn est prévu. N'y lance pas d'entraînement ML ni MT5/Wine.
+1. **Oracle Cloud — API :** la VM actuellement créée est une \`VM.Standard.E2.1.Micro\` sous Oracle Linux 9, avec 1 Go de RAM. Elle est réservée à FastAPI, SQLite et aux tâches légères. Un seul worker Uvicorn est prévu. N'y lance pas d'entraînement ML ni MT5/Wine.
 2. **MetaTrader 5 :** le terminal MT5 et l'EA MQL5 ne sont pas encore déployés. Ils devront tourner dans un environnement séparé compatible avec MT5 et rester connectés à un compte DEMO.
 3. **EA MQL5 :** envoie l'état du compte et les bougies M15 clôturées par HTTPS.
 4. **FastAPI :** vérifie la clé bridge, le symbole, le mode DEMO et la cohérence OHLC.
@@ -36,17 +42,17 @@ Depuis le dossier du dépôt :
 
     cd backend
     py -3.12 -m venv .venv
-    .\.venv\Scripts\Activate.ps1
+    .\\.venv\\Scripts\\Activate.ps1
     pip install -r requirements.txt
     Copy-Item .env.example .env
 
-Génère trois secrets indépendants :
+Génère les secrets indépendants :
 
     python -c "import secrets; print(secrets.token_urlsafe(48))"
 
 Renseigne dans backend/.env :
 - BRIDGE_API_KEY
-- DASHBOARD_PASSWORD
+- DASHBOARD_SETUP_TOKEN
 - JWT_SECRET
 
 N'utilise jamais les valeurs d'exemple. Lance ensuite :
@@ -82,7 +88,7 @@ Le Strategy Tester MT5 ne permet pas d'utiliser WebRequest. Teste les stratégie
 
 ## Déploiement Oracle — étape API
 
-La VM actuellement disponible est une `VM.Standard.E2.1.Micro` sous Oracle Linux 9 (1 Go de RAM). Elle convient uniquement à un premier essai du backend léger ; ses ressources sont limitées et sa capacité Always Free dépend des quotas et conditions OCI.
+La VM actuellement disponible est une \`VM.Standard.E2.1.Micro\` sous Oracle Linux 9 (1 Go de RAM). Elle convient uniquement à un premier essai du backend léger ; ses ressources sont limitées et sa capacité Always Free dépend des quotas et conditions OCI.
 
 Ordre de déploiement :
 1. Vérifier les droits d'administration nécessaires à l'installation.
@@ -95,7 +101,7 @@ Ordre de déploiement :
 8. Mettre Nginx et TLS devant Uvicorn ; Uvicorn reste lié à 127.0.0.1.
 9. N'ouvrir au public que HTTPS. Restreindre SSH à l'adresse d'administration.
 
-Le plugin OCI Run Command exécute normalement les scripts sous l'utilisateur `ocarun`. Il ne faut pas supposer que cet utilisateur possède sudo ; ses permissions doivent être configurées de façon contrôlée avant toute installation système.
+Le plugin OCI Run Command exécute normalement les scripts sous l'utilisateur \`ocarun\`. Il ne faut pas supposer que cet utilisateur possède sudo ; ses permissions doivent être configurées de façon contrôlée avant toute installation système.
 
 Les scripts deployment/trading-ai.service et deployment/nginx-trading-ai.conf sont des modèles à adapter. Ne démarre pas le service avant d'avoir créé le fichier d'environnement et installé un certificat TLS valide.
 

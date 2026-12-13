@@ -4,19 +4,24 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import secrets
 import sqlite3
 import time
 from datetime import datetime, timezone
 from typing import Annotated, Optional, Union
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from .config import ensure_database_parent, settings
 from .strategy import Candle, analyse
+
+PASSWORD_ITERATIONS = 310_000
+LOGIN_WINDOW_SECONDS = 15 * 60
+LOGIN_MAX_FAILURES = 8
 
 app = FastAPI(
     title="Trading AI Core",
@@ -41,7 +46,7 @@ def utc_now() -> str:
 
 def database() -> sqlite3.Connection:
     ensure_database_parent()
-    conn = sqlite3.connect(settings.database_path)
+    conn = sqlite3.connect(settings.database_path, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("""CREATE TABLE IF NOT EXISTS heartbeats (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,6 +61,23 @@ def database() -> sqlite3.Connection:
         confidence REAL NOT NULL, reasons TEXT NOT NULL,
         bars_used INTEGER NOT NULL
     )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS dashboard_users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name TEXT NOT NULL,
+        password_salt BLOB NOT NULL,
+        password_hash BLOB NOT NULL,
+        created_at TEXT NOT NULL
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS dashboard_login_attempts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ip_address TEXT NOT NULL,
+        attempted_at REAL NOT NULL
+    )""")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_dashboard_login_attempts_ip_time "
+        "ON dashboard_login_attempts(ip_address, attempted_at)"
+    )
     conn.commit()
     return conn
 
@@ -73,6 +95,8 @@ def b64(data: bytes) -> str:
 
 
 def issue_token() -> str:
+    if len(settings.jwt_secret) < 32:
+        raise HTTPException(status_code=503, detail="dashboard_auth_not_configured")
     now = int(time.time())
     payload = {"sub": "dashboard", "iat": now, "exp": now + settings.jwt_ttl_minutes * 60}
     body = b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
@@ -100,11 +124,55 @@ def require_dashboard(
         raise HTTPException(status_code=401, detail="dashboard_login_required")
 
 
+def hash_password(password: str, salt: Optional[bytes] = None) -> tuple[bytes, bytes]:
+    actual_salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), actual_salt, PASSWORD_ITERATIONS
+    )
+    return actual_salt, digest
+
+
+def client_ip(request: Request) -> str:
+    # Use the direct peer address; do not trust arbitrary X-Forwarded-For headers.
+    return request.client.host if request.client else "unknown"
+
+
+def enforce_login_limit(conn: sqlite3.Connection, ip_address: str) -> None:
+    cutoff = time.time() - LOGIN_WINDOW_SECONDS
+    conn.execute("DELETE FROM dashboard_login_attempts WHERE attempted_at < ?", (cutoff,))
+    count = conn.execute(
+        "SELECT COUNT(*) FROM dashboard_login_attempts WHERE ip_address=? AND attempted_at>=?",
+        (ip_address, cutoff),
+    ).fetchone()[0]
+    if count >= LOGIN_MAX_FAILURES:
+        raise HTTPException(
+            status_code=429,
+            detail="too_many_login_attempts",
+            headers={"Retry-After": str(LOGIN_WINDOW_SECONDS)},
+        )
+
+
+def record_failed_login(conn: sqlite3.Connection, ip_address: str) -> None:
+    conn.execute(
+        "INSERT INTO dashboard_login_attempts(ip_address, attempted_at) VALUES(?, ?)",
+        (ip_address, time.time()),
+    )
+    conn.commit()
+
+
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class RegisterRequest(StrictModel):
+    display_name: str = Field(min_length=1, max_length=80)
+    email: str = Field(min_length=5, max_length=254)
+    password: str = Field(min_length=12, max_length=256)
+    setup_token: str = Field(min_length=32, max_length=256)
+
+
 class LoginRequest(StrictModel):
+    email: str = Field(min_length=5, max_length=254)
     password: str = Field(min_length=1, max_length=256)
 
 
@@ -136,12 +204,91 @@ def health() -> dict[str, object]:
     return {"status": "ok", "mode": "DEMO_ONLY", "execution_enabled": False, "version": "0.1.0"}
 
 
-@app.post("/v1/auth/login")
-def login(payload: LoginRequest) -> dict[str, Union[str, int]]:
-    if len(settings.jwt_secret) < 32 or not settings.dashboard_password:
+@app.get("/v1/auth/setup-status")
+def auth_setup_status() -> dict[str, bool]:
+    conn = database()
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM dashboard_users").fetchone()[0]
+        return {"setup_required": count == 0}
+    finally:
+        conn.close()
+
+
+@app.post("/v1/auth/register", status_code=201)
+def register(payload: RegisterRequest) -> dict[str, Union[str, int]]:
+    display_name = payload.display_name.strip()
+    email = payload.email.strip().lower()
+    if not display_name:
+        raise HTTPException(status_code=422, detail="display_name_required")
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(status_code=422, detail="invalid_email")
+    if len(settings.jwt_secret) < 32:
         raise HTTPException(status_code=503, detail="dashboard_auth_not_configured")
-    if not secrets.compare_digest(payload.password, settings.dashboard_password):
-        raise HTTPException(status_code=401, detail="invalid_credentials")
+    expected_setup_token = settings.dashboard_setup_token
+    if not expected_setup_token:
+        raise HTTPException(status_code=503, detail="account_setup_not_configured")
+    if not secrets.compare_digest(payload.setup_token.strip(), expected_setup_token):
+        raise HTTPException(status_code=403, detail="invalid_setup_token")
+
+    salt, password_digest = hash_password(payload.password)
+    conn = database()
+    try:
+        # Serialize concurrent first-account registrations. Only one account may
+        # ever be created through this public bootstrap endpoint.
+        conn.execute("BEGIN IMMEDIATE")
+        count = conn.execute("SELECT COUNT(*) FROM dashboard_users").fetchone()[0]
+        if count:
+            conn.rollback()
+            raise HTTPException(status_code=409, detail="account_already_initialized")
+        conn.execute(
+            "INSERT INTO dashboard_users(email, display_name, password_salt, password_hash, created_at) "
+            "VALUES(?,?,?,?,?)",
+            (email, display_name, salt, password_digest, utc_now()),
+        )
+        conn.commit()
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        raise HTTPException(status_code=409, detail="account_already_initialized")
+    finally:
+        conn.close()
+
+    return {"access_token": issue_token(), "token_type": "bearer", "expires_in": settings.jwt_ttl_minutes * 60}
+
+
+@app.post("/v1/auth/login")
+def login(payload: LoginRequest, request: Request) -> dict[str, Union[str, int]]:
+    if len(settings.jwt_secret) < 32:
+        raise HTTPException(status_code=503, detail="dashboard_auth_not_configured")
+
+    email = payload.email.strip().lower()
+    ip_address = client_ip(request)
+    conn = database()
+    try:
+        enforce_login_limit(conn, ip_address)
+        user = conn.execute(
+            "SELECT password_salt, password_hash FROM dashboard_users WHERE email=?",
+            (email,),
+        ).fetchone()
+
+        if user is None:
+            # Perform comparable work for unknown accounts to reduce email enumeration.
+            hash_password(payload.password, b"trading-ai-dummy")
+            record_failed_login(conn, ip_address)
+            raise HTTPException(status_code=401, detail="invalid_credentials")
+
+        candidate = hashlib.pbkdf2_hmac(
+            "sha256", payload.password.encode("utf-8"),
+            bytes(user["password_salt"]), PASSWORD_ITERATIONS
+        )
+        if not hmac.compare_digest(candidate, bytes(user["password_hash"])):
+            record_failed_login(conn, ip_address)
+            raise HTTPException(status_code=401, detail="invalid_credentials")
+
+        conn.execute("DELETE FROM dashboard_login_attempts WHERE ip_address=?", (ip_address,))
+        conn.commit()
+    finally:
+        conn.close()
+
     return {"access_token": issue_token(), "token_type": "bearer", "expires_in": settings.jwt_ttl_minutes * 60}
 
 
